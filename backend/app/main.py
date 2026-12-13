@@ -5,7 +5,7 @@ Flow:
 1. User sends a question.
 2. We decide whether we need a new PubMed search or can answer from existing papers.
 3. If new search → generate queries → fetch papers (with PMC availability).
-4. Answer the question using the available evidence.
+4. Answer the question, then quote and cite supporting research.
 5. Store the papers so follow-up questions can use them.
 """
 
@@ -103,41 +103,39 @@ Reply with ONLY valid JSON: {{"new_search": true}} or {{"new_search": false}}"""
 
 def answer_with_evidence(user_question: str, papers: List[Dict]) -> str:
     """
-    Produce a structured per-paper breakdown.
-    Notes when free full text (PMC) is available for richer data.
+    Answer the user's question first, then quote and cite supporting research.
     """
     if not papers:
         return "I don't have any research papers loaded yet. Ask a health or science question to get started."
 
     context_parts = []
     for i, p in enumerate(papers[:6], 1):
-        pmc_note = " [Full text available in PMC]" if p.get("has_pmc") else ""
+        pmc_note = " [PMC full text available]" if p.get("has_pmc") else ""
         context_parts.append(
-            f"Paper {i} (PMID: {p.get('pmid', '')}){pmc_note}\n"
-            f"Title: {p.get('title', 'Untitled')}\n"
-            f"Year: {p.get('year', 'n.d.')}\n"
+            f"[{i}] {p.get('title', 'Untitled')} ({p.get('year', 'n.d.')}){pmc_note}\n"
             f"Journal: {p.get('journal', '')}\n"
-            f"Abstract: {p.get('abstract', 'No abstract')[:1000]}"
+            f"PMID: {p.get('pmid', '')}\n"
+            f"Abstract: {p.get('abstract', 'No abstract')[:900]}"
         )
     context = "\n\n".join(context_parts)
 
-    prompt = f"""You are a research assistant. For each paper below, create a clear breakdown.
+    prompt = f"""You are a careful research assistant. Answer the user's question using the papers below.
 
-Papers:
+Research papers:
 {context}
 
-User's original question (for context): {user_question}
+User question: {user_question}
 
-For EACH paper, output exactly this format:
+Instructions:
+1. First, directly answer the question in plain English (2-5 sentences). Mention different findings if the papers disagree.
+2. Then, under a "Supporting evidence" heading, quote or closely paraphrase key statements from the abstracts and cite them.
+   - Use the format: "[quote or paraphrase]" — [1] or [2], etc.
+   - Include the most relevant data or conclusions.
+3. End with a short "Sources" list:
+   [1] Title. Journal. Year. PMID: xxxxx
+   [2] ...
 
-**Paper [number]: [Title]** ([Year])
-- **Paraphrased abstract:** [2-4 sentence plain-English paraphrase]
-- **Key data:** [Main numbers or results from the abstract. If none, say "Not reported in abstract"]
-- **Findings summary:** [1-2 sentence summary of conclusions]
-- **Full text:** [If marked as available in PMC, say "Free full text available — richer data may exist." Otherwise say "Abstract only."]
-- **Citation:** [Journal]. [Year]. PMID: [pmid]
-
-Separate each paper with a blank line. Do not add an overall synthesis."""
+Be accurate. Do not invent numbers or findings that are not in the abstracts."""
 
     resp = client.chat.completions.create(
         model=os.getenv("OPENAI_MODEL", "grok-4.3"),
