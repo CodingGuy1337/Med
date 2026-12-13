@@ -2,11 +2,18 @@
 
 import { useState } from "react";
 
+type Suggestion = {
+  type: "opposing" | "better_direction";
+  suggestion: string;
+  query: string;
+};
+
 type Result = {
   question: string;
   answer: string;
   papers_loaded: number;
   pmc_available: number;
+  suggestion?: Suggestion;
 } | null;
 
 export default function ChatWindow() {
@@ -14,10 +21,10 @@ export default function ChatWindow() {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<Result>(null);
 
-  async function sendMessage() {
-    if (!input.trim() || loading) return;
+  async function sendMessage(questionOverride?: string) {
+    const question = questionOverride || input;
+    if (!question.trim() || loading) return;
 
-    const question = input;
     setInput("");
     setLoading(true);
     setResult(null);
@@ -35,6 +42,7 @@ export default function ChatWindow() {
         answer: data.answer || "No answer returned.",
         papers_loaded: data.papers_loaded || 0,
         pmc_available: data.pmc_available || 0,
+        suggestion: data.suggestion,
       });
     } catch (err) {
       setResult({
@@ -50,7 +58,6 @@ export default function ChatWindow() {
 
   return (
     <div className="min-h-screen flex flex-col bg-gradient-to-br from-[#1a1210] via-[#2a1a16] to-[#1a1210]">
-      {/* Main content area */}
       <div className="flex-1 overflow-y-auto pb-32">
         <div className="max-w-3xl mx-auto px-6 py-12">
           {!result && !loading && (
@@ -70,26 +77,40 @@ export default function ChatWindow() {
 
           {result && (
             <article className="space-y-8">
-              {/* Title */}
               <header>
                 <h1 className="text-3xl font-bold text-[#FFD4B8] leading-tight">
                   {result.question}
                 </h1>
-                {/* Sources subscript */}
                 <p className="mt-2 text-sm text-[#E8A87C]/50">
                   Based on {result.papers_loaded} paper{result.papers_loaded !== 1 ? "s" : ""}
                   {result.pmc_available > 0 && ` · ${result.pmc_available} with full text`}
                 </p>
               </header>
 
-              {/* Direct answer + rest */}
-              <div className="prose prose-invert max-w-none">
-                <div className="text-[#FFD4B8]/90 leading-relaxed whitespace-pre-wrap text-base">
-                  {result.answer}
-                </div>
+              <div className="text-[#FFD4B8]/90 leading-relaxed whitespace-pre-wrap text-base">
+                {result.answer}
               </div>
 
-              {/* Graphs placeholder */}
+              {/* Opposing / better direction suggestion */}
+              {result.suggestion && (
+                <div className="border border-[#E8A87C]/30 rounded-xl p-5 bg-[#2a1f1c]/40">
+                  <p className="text-xs uppercase tracking-wide text-[#E8A87C]/60 mb-1">
+                    {result.suggestion.type === "opposing"
+                      ? "Explore opposing evidence"
+                      : "Better direction"}
+                  </p>
+                  <p className="text-[#FFD4B8]/80 text-sm mb-3">
+                    {result.suggestion.suggestion}
+                  </p>
+                  <button
+                    onClick={() => sendMessage(result.suggestion!.query)}
+                    className="text-sm px-4 py-2 rounded-lg bg-[#E8A87C]/20 text-[#FFD4B8] hover:bg-[#E8A87C]/30 transition-colors"
+                  >
+                    Search: {result.suggestion.query}
+                  </button>
+                </div>
+              )}
+
               <div className="border border-[#E8A87C]/20 rounded-xl p-6 bg-[#2a1f1c]/30">
                 <p className="text-[#E8A87C]/40 text-sm text-center">
                   Charts will appear here when data is available
@@ -100,7 +121,6 @@ export default function ChatWindow() {
         </div>
       </div>
 
-      {/* Fixed prompt bubble at bottom */}
       <div className="fixed bottom-0 left-0 right-0 p-4 bg-gradient-to-t from-[#1a1210] via-[#1a1210]/95 to-transparent">
         <div className="max-w-3xl mx-auto">
           <div className="flex gap-3 bg-[#2a1f1c]/80 backdrop-blur-md border border-[#E8A87C]/30 rounded-2xl p-2 shadow-lg shadow-[#E8A87C]/5">
@@ -113,7 +133,7 @@ export default function ChatWindow() {
               disabled={loading}
             />
             <button
-              onClick={sendMessage}
+              onClick={() => sendMessage()}
               disabled={loading || !input.trim()}
               className="px-6 py-3 rounded-xl bg-gradient-to-r from-[#E8A87C] to-[#D4956A] text-[#1a1210] font-medium disabled:opacity-40 hover:opacity-90 transition-opacity"
             >
