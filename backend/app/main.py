@@ -6,7 +6,8 @@ Flow:
 2. We decide whether we need a new PubMed search or can answer from existing papers.
 3. If new search → generate queries → fetch papers (with PMC availability).
 4. Answer the question, then quote and cite supporting research.
-5. Store the papers so follow-up questions can use them.
+5. Suggest an opposing-view query or better research direction.
+6. Store the papers so follow-up questions can use them.
 """
 
 from fastapi import FastAPI, HTTPException
@@ -101,6 +102,52 @@ Reply with ONLY valid JSON: {{"new_search": true}} or {{"new_search": false}}"""
         return True
 
 
+def suggest_opposing_or_better(user_question: str, papers: List[Dict]) -> Dict[str, str]:
+    """
+    Generate a suggestion for opposing research or a better direction.
+    Returns {"type": "opposing"|"better_direction", "suggestion": "...", "query": "..."}
+    """
+    if not papers:
+        return {
+            "type": "better_direction",
+            "suggestion": "Try rephrasing with more specific terms or a clearer population/outcome.",
+            "query": user_question,
+        }
+
+    titles = "\n".join(f"- {p.get('title', '')}" for p in papers[:5])
+
+    prompt = f"""The user asked: "{user_question}"
+
+We found these papers:
+{titles}
+
+Suggest ONE of the following:
+1. An "opposing" PubMed query that would surface contrasting or null findings, OR
+2. A "better_direction" if the original question was too vague or off-target.
+
+Return ONLY valid JSON:
+{{
+  "type": "opposing" or "better_direction",
+  "suggestion": "One sentence explaining the suggestion",
+  "query": "A ready-to-use PubMed search query"
+}}"""
+
+    resp = client.chat.completions.create(
+        model=os.getenv("OPENAI_MODEL", "grok-4.3"),
+        messages=[{"role": "user", "content": prompt}],
+        temperature=0.4,
+        response_format={"type": "json_object"},
+    )
+    try:
+        return json.loads(resp.choices[0].message.content)
+    except Exception:
+        return {
+            "type": "opposing",
+            "suggestion": "Search for studies that found no effect or opposite results.",
+            "query": f"{user_question} null OR no effect OR opposite",
+        }
+
+
 def answer_with_evidence(user_question: str, papers: List[Dict]) -> str:
     """
     Answer the user's question first, then quote and cite supporting research.
@@ -188,6 +235,9 @@ async def analyze(q: Question):
 
         answer = answer_with_evidence(user_question, session["papers"])
 
+        # New: suggest opposing research or better direction
+        suggestion = suggest_opposing_or_better(user_question, session["papers"])
+
         session["history"].append({"role": "user", "content": user_question})
         session["history"].append({"role": "assistant", "content": answer})
 
@@ -197,6 +247,7 @@ async def analyze(q: Question):
             "generated_queries": generated_queries,
             "papers_loaded": len(session["papers"]),
             "pmc_available": sum(1 for p in session["papers"] if p.get("has_pmc")),
+            "suggestion": suggestion,
         }
 
     except HTTPException:
